@@ -8,6 +8,8 @@ import employeeRoutes from './routes/employee';
 import adminRoutes from './routes/admin';
 
 import { errorHandler } from './middleware/errorHandler';
+import { admission, admissionStats } from './middleware/admission';
+import { configureDocQueue, docQueueStats } from './services/jobQueue';
 import { AppEnv } from './types/env';
 
 const app = new Hono<AppEnv>();
@@ -30,6 +32,16 @@ app.use('*', async (c, next) => {
   return corsMiddleware(c, next);
 });
 
+// Waiting room: cap concurrent API work, queue the overflow.
+let queueConfigured = false;
+app.use('/api/*', async (c, next) => {
+  if (!queueConfigured) {
+    configureDocQueue(c.env as unknown as Record<string, unknown>);
+    queueConfigured = true;
+  }
+  return admission(c, next);
+});
+
 // Routes
 app.route('/api/auth', authRoutes);
 app.route('/api/employee', employeeRoutes);
@@ -39,8 +51,10 @@ app.route('/api/admin', adminRoutes);
 app.get('/health', (c) => {
   return c.json({
     status: 'ok',
-    service: 'certiflow-worker',
-    timestamp: new Date().toISOString()
+    service: 'certiflow-backend',
+    timestamp: new Date().toISOString(),
+    admission: admissionStats(),
+    doc_queue: docQueueStats(),
   });
 });
 

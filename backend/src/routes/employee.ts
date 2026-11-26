@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { authenticateToken } from '../middleware/auth';
 import { triggerDocumentGeneration } from '../services/document';
+import { enqueueJob, getQueuePosition } from '../services/jobQueue';
 import { getSupabase } from '../utils/supabase';
 import type { AppEnv } from '../types/env';
 
@@ -22,7 +23,8 @@ employee.get('/requests', async (c) => {
     .order('created_at', { ascending: false });
 
   if (error) return c.json({ error: error.message }, 500);
-  return c.json(data);
+  // queue_position: 0 = generating now, n = place in line, null = not queued
+  return c.json((data ?? []).map((r: any) => ({ ...r, queue_position: getQueuePosition(r.id) })));
 });
 
 const documentRequestSchema = z.object({
@@ -75,40 +77,50 @@ employee.post('/requests', async (c) => {
     return c.json({ error: 'cooldown', next_available: nextAvailable.toISOString() }, 429);
   }
 
-  const { count } = await supabase
-    .from('DocumentRequest')
-    .select('*', { count: 'exact', head: true });
+  // request_id is UNIQUE and derived from a count, so concurrent submissions can
+  // collide. Retry with a fresh count on unique violation (Postgres 23505).
+  let newRequest: any = null;
+  let error: any = null;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { count } = await supabase
+      .from('DocumentRequest')
+      .select('*', { count: 'exact', head: true });
 
-  const request_id = `REQ-${((count ?? 0) + 1).toString().padStart(3, '0')}`;
+    const request_id = `REQ-${((count ?? 0) + 1 + attempt).toString().padStart(3, '0')}`;
 
-  const { data: newRequest, error } = await supabase
-    .from('DocumentRequest')
-    .insert({
-      id: crypto.randomUUID(),
-      request_id,
-      doc_type,
-      doc_lang,
-      reason,
-      employee_id: employeeId,
-      template_fields: template_fields ?? null,
-      country_prefer_travel: country_prefer_travel ?? null,
-      departure_date: departure_date ?? null,
-      last_travel_date: last_travel_date ?? null,
-      arrival_date: arrival_date ?? null,
-      on_duty_date: on_duty_date ?? null,
-      updated_at: new Date().toISOString(),
-    })
-    .select()
-    .single();
+    ({ data: newRequest, error } = await supabase
+      .from('DocumentRequest')
+      .insert({
+        id: crypto.randomUUID(),
+        request_id,
+        doc_type,
+        doc_lang,
+        reason,
+        employee_id: employeeId,
+        template_fields: template_fields ?? null,
+        country_prefer_travel: country_prefer_travel ?? null,
+        departure_date: departure_date ?? null,
+        last_travel_date: last_travel_date ?? null,
+        arrival_date: arrival_date ?? null,
+        on_duty_date: on_duty_date ?? null,
+        updated_at: new Date().toISOString(),
+      })
+      .select()
+      .single());
+
+    if (!error || error.code !== '23505') break;
+    await new Promise((r) => setTimeout(r, 20 + Math.random() * 80));
+  }
 
   if (error) {
     console.error('[POST /requests] Insert error:', JSON.stringify(error));
     return c.json({ error: error.message }, 500);
   }
 
-  c.executionCtx.waitUntil(triggerDocumentGeneration(newRequest.id, c.env));
+  const job = enqueueJob(newRequest.id, () => triggerDocumentGeneration(newRequest.id, c.env));
+  c.executionCtx.waitUntil(job);
 
-  return c.json(newRequest, 201);
+  return c.json({ ...newRequest, queue_position: getQueuePosition(newRequest.id) }, 201);
 });
 
 employee.get('/downloads/:requestId', async (c) => {

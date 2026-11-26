@@ -1,32 +1,29 @@
-# 1. Build stage
-FROM node:20-alpine AS builder
+# CertiFlow frontend — static build served by nginx.
+# nginx also proxies /api to the backend container (same origin: no CORS,
+# first-party cookies).
 
+# ---------- build ----------
+FROM node:20-alpine AS builder
 WORKDIR /app
 
-# Copy package files
 COPY package*.json ./
+RUN npm ci --no-audit --no-fund
 
-# Install dependencies
-RUN npm install
-
-# Copy source code
 COPY . .
 
-# Build the app, optionally overriding the backend URL for this environment
-ARG VITE_API_URL
+# Empty = same origin (/api proxied by nginx). Set a full URL only if the
+# backend lives on a different domain.
+ARG VITE_API_URL=""
 ENV VITE_API_URL=$VITE_API_URL
 RUN npm run build
 
-# 2. Production stage using Nginx
-FROM nginx:alpine
-
-# Copy built assets
+# ---------- runtime ----------
+FROM nginx:1.27-alpine
 COPY --from=builder /app/dist /usr/share/nginx/html
-
-# We'll use a custom nginx config to allow react-router to work properly
-# and optionally proxy /api requests to the backend container
 COPY nginx.conf /etc/nginx/conf.d/default.conf
-
 EXPOSE 80
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
+  CMD wget -qO- http://127.0.0.1/nginx-health >/dev/null || exit 1
 
 CMD ["nginx", "-g", "daemon off;"]

@@ -1,0 +1,59 @@
+# CertiFlow on Dokploy (Hostinger VPS)
+# Dokploy -> Project -> Create Service -> Compose -> Git source,
+# Compose Path: ./docker-compose.dokploy.yml
+# Set env vars in Dokploy's "Environment" tab (see DEPLOYMENT.md).
+# Add the domain in Dokploy's "Domains" tab: service = frontend, port = 80.
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      SUPABASE_URL: ${SUPABASE_URL}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+      FRONTEND_URL: ${FRONTEND_URL}
+      # Capacity tuning (waiting room + document queue)
+      ADMISSION_MAX_ACTIVE: ${ADMISSION_MAX_ACTIVE:-40}
+      ADMISSION_MAX_WAITING: ${ADMISSION_MAX_WAITING:-300}
+      ADMISSION_WAIT_MS: ${ADMISSION_WAIT_MS:-15000}
+      DOC_CONCURRENCY: ${DOC_CONCURRENCY:-2}
+    expose:
+      - "3001"
+    # Waiting room + doc queue live in memory: run exactly ONE replica.
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+    networks:
+      - default
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ""
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    expose:
+      - "80"
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+    networks:
+      - default
+      - dokploy-network
+
+networks:
+  dokploy-network:
+    external: true

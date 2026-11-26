@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { authenticateToken, requireRole } from '../middleware/auth';
 import { generateDocument } from '../services/document';
+import { enqueueJob } from '../services/jobQueue';
 import { SystemLogger } from '../utils/logger';
 import { getSupabase } from '../utils/supabase';
 import { z } from 'zod';
@@ -60,7 +61,8 @@ admin.post('/requests/:id/trigger', async (c) => {
   if (error) return c.json({ error: error.message }, 500);
   if (!request) return c.json({ error: 'Request not found' }, 404);
 
-  await generateDocument(request.id, c.env);
+  // Goes through the same bounded queue as employee submissions.
+  await enqueueJob(request.id, () => generateDocument(request.id, c.env));
   return c.json({ message: 'Document triggered successfully' });
 });
 

@@ -1,48 +1,24 @@
-version: '3.8'
-
+# Local Docker run (same images as Dokploy).
+#   cp backend/.env.docker.example backend/.env.docker   # fill in values
+#   docker compose up --build    ->  http://localhost:8080
 services:
-  db:
-    image: postgres:15-alpine
-    container_name: certiflow_db
-    restart: always
-    env_file:
-      - ./backend/.env.docker
-    ports:
-      - "5433:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d certiflow"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-
   backend:
     build:
       context: ./backend
-      dockerfile: Dockerfile
-    container_name: certiflow_backend
-    restart: always
+    restart: unless-stopped
     env_file:
       - ./backend/.env.docker
-    ports:
-      - "3001:3001"
-    depends_on:
-      db:
-        condition: service_healthy
+    expose:
+      - "3001"
 
   frontend:
     build:
       context: ./frontend
-      dockerfile: Dockerfile
       args:
-        VITE_API_URL: http://localhost:3001
-    container_name: certiflow_frontend
-    restart: always
+        VITE_API_URL: ""
+    restart: unless-stopped
     ports:
-      - "80:80"
+      - "8080:80"
     depends_on:
-      - backend
-
-volumes:
-  postgres_data:
+      backend:
+        condition: service_healthy

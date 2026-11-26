@@ -19,6 +19,8 @@ const t = {
     bannerTitle: "บริการขอเอกสารออนไลน์ (Self-Service)",
     bannerDesc: "ส่งคำขอออนไลน์ ทีม HR จะจัดเตรียมเอกสารตัวจริงให้คุณมารับที่แผนก HR",
     inQueue: "อยู่ในคิว",
+    generating: "กำลังสร้างเอกสาร",
+    queueNo: "คิวที่",
     readyForPickup: "พร้อมรับเอกสาร",
     btnRequest: "กดขอเอกสาร",
     historyTitle: "ประวัติการขอเอกสารล่าสุด",
@@ -41,6 +43,8 @@ const t = {
     bannerTitle: "Online Document Request (Self-Service)",
     bannerDesc: "Submit your request online — documents are generated automatically and ready for pickup.",
     inQueue: "In Queue",
+    generating: "Generating",
+    queueNo: "Queue #",
     readyForPickup: "Ready for Pickup",
     btnRequest: "Request Document",
     historyTitle: "Recent Requests",
@@ -153,6 +157,22 @@ export default function EmployeeDashboard() {
   }, [history]);
 
   useEffect(() => { fetchRequests(); }, [token]);
+
+  // While documents sit in the generation queue, refresh so position/status stay live.
+  const hasActiveJobs = history.some((h) => h.status === "PENDING" && h.queue_position != null);
+  useEffect(() => {
+    if (!hasActiveJobs) return;
+    const id = setInterval(() => { fetchRequests(); }, 5000);
+    return () => clearInterval(id);
+  }, [hasActiveJobs, token]);
+
+  const queueLabel = (item: { queue_position?: number | null }) => {
+    if (item.queue_position === 0) return text.generating;
+    if (item.queue_position != null && item.queue_position > 0) {
+      return appLang === "TH" ? `${text.queueNo} ${item.queue_position}` : `${text.queueNo}${item.queue_position}`;
+    }
+    return text.inQueue;
+  };
   useEffect(() => {
     setVisaFields({ country_prefer_travel: '', departure_date: '', last_travel_date: '', arrival_date: '', on_duty_date: '' });
     setTemplateFields({});
@@ -344,7 +364,7 @@ export default function EmployeeDashboard() {
                       {item.status === "PENDING" && (
                         <span className="inline-flex items-center gap-1.5">
                           <span className="w-1.5 h-1.5 rounded-full bg-status-pending" />
-                          <span className="text-[0.6875rem] font-semibold uppercase tracking-[0.08em] text-status-pending">{text.inQueue}</span>
+                          <span className="text-[0.6875rem] font-semibold uppercase tracking-[0.08em] text-status-pending">{queueLabel(item)}</span>
                         </span>
                       )}
                       {item.status === "WAITING_FOR_PICKUP" && (
@@ -405,7 +425,7 @@ export default function EmployeeDashboard() {
                   {item.status === "PENDING" && (
                     <span className="inline-flex items-center gap-1.5">
                       <span className="w-1.5 h-1.5 rounded-full bg-status-pending" />
-                      <span className="text-[0.6875rem] font-semibold uppercase tracking-[0.08em] text-status-pending">{text.inQueue}</span>
+                      <span className="text-[0.6875rem] font-semibold uppercase tracking-[0.08em] text-status-pending">{queueLabel(item)}</span>
                     </span>
                   )}
                   {item.status === "WAITING_FOR_PICKUP" && (

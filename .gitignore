@@ -1,2 +1,3 @@
 .claude/worktrees/blissful-lichterman-adf8df
 backend/.wrangler/
+backend/dist/server.cjs

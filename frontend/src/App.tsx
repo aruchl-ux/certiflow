@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import RootLayout from './layouts/RootLayout';
+import WaitingRoom from './components/WaitingRoom';
 import Login from './pages/Login';
 import EmployeeDashboard from './pages/EmployeeDashboard';
 import AdminDashboard from './pages/AdminDashboard';
@@ -58,6 +59,7 @@ function App() {
       <Router>
         <AppRoutes />
       </Router>
+      <WaitingRoom />
     </AuthProvider>
   );
 }
