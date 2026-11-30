@@ -10,14 +10,26 @@ The Go backend in `backend-go/` replaces the TypeScript Worker. It is one contai
 
 1. **Check the migration history first.** In the Supabase SQL editor run
    `select migration_name from _prisma_migrations order by 1;`.
-   - If the table does not exist (the DB was built from `supabase-setup.sql`), baseline the six
-     existing migrations once, from `backend/` with `DIRECT_URL` set:
-     `npx prisma migrate resolve --applied 20260512150314_init` (repeat for each of the six folder
-     names up to `20260727155200_request_status_pickup_flow`).
+   - If the table does not exist (the DB was created by running `supabase-setup.sql` (branch
+     `chore/supabase-setup-sql`, not on main) or by hand), baseline the six existing migrations once.
+     Run from `backend/` with both `DATABASE_URL` and `DIRECT_URL` set (`DIRECT_URL` is the session-mode
+     URL on port 5432). Prisma is pinned to 5.22.0 because `backend/package-lock.json` is out of sync and
+     Prisma 7 rejects this schema:
+     ```
+     npx --yes prisma@5.22.0 migrate resolve --applied 20260512150314_init
+     npx --yes prisma@5.22.0 migrate resolve --applied 20260513154927_update_schema
+     npx --yes prisma@5.22.0 migrate resolve --applied 20260513160951_add_visa_fields
+     npx --yes prisma@5.22.0 migrate resolve --applied 20260513161921_add_visa_and_service_charge_fields
+     npx --yes prisma@5.22.0 migrate resolve --applied 20260513162502_add_resignation_date
+     npx --yes prisma@5.22.0 migrate resolve --applied 20260727155200_request_status_pickup_flow
+     ```
 2. Apply new migrations: from `backend/`, run `npx --yes prisma@5.22.0 migrate deploy` (the repo's
    package-lock is out of sync, so `npx prisma` without a version may resolve differently). This adds
    `20261130000000_visa_dates_nullable` and `20261130000100_request_id_sequence`. Both are additive and safe
-   while the TS backend is still running.
+   while the TS backend is still running. If the TS backend keeps accepting requests after the migrations
+   are applied, the Go backend skips already-used request numbers automatically. For a clean cut-over, stop
+   TS writes, or run:
+   `SELECT setval('"DocumentRequest_request_no_seq"', (SELECT MAX(NULLIF(regexp_replace(request_id, '\D', '', 'g'), '')::bigint) FROM "DocumentRequest"));`
 3. Build `backend-go/Dockerfile` (Dokploy: build path `backend-go`, Dockerfile `Dockerfile`).
 4. Environment:
 
@@ -30,7 +42,11 @@ The Go backend in `backend-go/` replaces the TypeScript Worker. It is one contai
    | `FRONTEND_URL` | frontend origin(s), comma-separated |
    | `NODE_ENV` | `production` |
 
-5. Point the frontend's `VITE_API_URL` at the new URL and redeploy the frontend.
+5. Set the container stop grace period / timeout to at least 50s in Dokploy (the server allows 15s for HTTP
+   plus 30s for background jobs), so in-flight PDF generation can finish on redeploy.
+6. Seed demo users (optional): `docker compose run --rm --entrypoint /seed backend` (on Git Bash prefix with
+   `MSYS_NO_PATHCONV=1`). Plain `docker compose run backend /seed` would start a second server.
+7. Point the frontend's `VITE_API_URL` at the new URL and redeploy the frontend.
 
 > [!WARNING]
 > After a user logs in through the Go backend, their password hash is upgraded to bcrypt,

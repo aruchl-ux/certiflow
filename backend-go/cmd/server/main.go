@@ -97,15 +97,18 @@ func run(log *slog.Logger) error {
 			return err
 		}
 	case <-ctx.Done():
+		stop() // a second signal now kills the process immediately
 		log.Info("shutting down")
 	}
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		log.Error("http shutdown", "err", err)
+	httpCtx, cancelHTTP := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancelHTTP()
+	if err := srv.Shutdown(httpCtx); err != nil {
+		log.Error("http shutdown timed out or failed", "phase", "http", "err", err)
 	}
-	if err := runner.Shutdown(shutdownCtx); err != nil {
-		log.Error("background jobs did not finish", "err", err)
+	jobsCtx, cancelJobs := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancelJobs()
+	if err := runner.Shutdown(jobsCtx); err != nil {
+		log.Error("background jobs did not finish", "phase", "jobs", "err", err)
 	}
 	return nil
 }

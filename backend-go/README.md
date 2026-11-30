@@ -16,8 +16,8 @@ Optional: `FRONTEND_URL` (comma-separated CORS origins), `PORT` (3001), `NODE_EN
 
 ## Schema
 
-Migrations stay in `../backend/prisma/migrations`. Apply them with `npx prisma migrate deploy` from `../backend`.
-Seed demo users: `go run ./cmd/seed` (or `/seed` in the image).
+Migrations stay in `../backend/prisma/migrations`. Apply them with `npx --yes prisma@5.22.0 migrate deploy` from `../backend`.
+Seed demo users: `go run ./cmd/seed` (in the image: `docker compose run --rm --entrypoint /seed backend`, prefixed with `MSYS_NO_PATHCONV=1` on Git Bash; plain `docker compose run backend /seed` would start a second server because the ENTRYPOINT is `/server`).
 
 ## Tests
 

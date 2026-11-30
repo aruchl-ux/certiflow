@@ -105,13 +105,25 @@ func (s *Store) CreateRequest(ctx context.Context, n NewRequest) (*DocumentReque
 		str := string(b)
 		tf = &str
 	}
-	return scanRequest(s.db.QueryRow(ctx, `INSERT INTO "DocumentRequest" (id, request_id, doc_type, doc_lang, reason,
+	// The TS backend may have taken numbers after the sequence was seeded; each retry calls nextval again,
+	// so the sequence skips used numbers and heals.
+	var (
+		r   *DocumentRequest
+		err error
+	)
+	for attempt := 0; attempt < 5; attempt++ {
+		r, err = scanRequest(s.db.QueryRow(ctx, `INSERT INTO "DocumentRequest" (id, request_id, doc_type, doc_lang, reason,
 		employee_id, template_fields, country_prefer_travel, departure_date, last_travel_date, arrival_date,
 		on_duty_date, updated_at)
 		VALUES ($1, `+nextRequestID+`, $2, $3, $4, $5, $6::jsonb, $7, $8::timestamp(3), $9::timestamp(3),
 		$10::timestamp(3), $11, `+nowUTC+`) RETURNING `+requestCols,
-		uuid.NewString(), n.DocType, n.DocLang, n.Reason, n.EmployeeID, tf, n.CountryPreferTravel,
-		utcPtr(n.DepartureDate), utcPtr(n.LastTravelDate), utcPtr(n.ArrivalDate), n.OnDutyDate))
+			uuid.NewString(), n.DocType, n.DocLang, n.Reason, n.EmployeeID, tf, n.CountryPreferTravel,
+			utcPtr(n.DepartureDate), utcPtr(n.LastTravelDate), utcPtr(n.ArrivalDate), n.OnDutyDate))
+		if !isUniqueViolationOn(err, "DocumentRequest_request_id_key") {
+			return r, err
+		}
+	}
+	return nil, err
 }
 
 // TransitionRequestStatus moves id from → to atomically. It returns ErrNotFound if the id is missing or not in from.

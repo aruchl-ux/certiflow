@@ -2,11 +2,15 @@ package handlers
 
 import (
 	"context"
+	"io"
+	"log/slog"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"certiflow/backend/internal/audit"
 	"certiflow/backend/internal/auth"
+	"certiflow/backend/internal/config"
 	"certiflow/backend/internal/store"
 )
 
@@ -105,5 +109,39 @@ func TestCORSPreflight(t *testing.T) {
 	e.h.ServeHTTP(rec, req)
 	if rec.Header().Get("Access-Control-Allow-Origin") != "http://localhost:5173" || rec.Header().Get("Access-Control-Allow-Credentials") != "true" {
 		t.Errorf("CORS headers = %v", rec.Header())
+	}
+}
+
+func TestCookiesInProduction(t *testing.T) {
+	e := newEnv(t)
+	e.seed()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h := NewRouter(&Deps{
+		Config:    config.Config{JWTSecret: "test-secret", Env: "production", FrontendOrigins: []string{"http://localhost:5173"}},
+		Store:     e.st,
+		Audit:     audit.New(e.st, log),
+		Generator: e.gen,
+		Jobs:      syncJobs{},
+		Objects:   e.objects,
+		Log:       log,
+	})
+	call := func(path, body string) string {
+		req := httptest.NewRequest("POST", path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Header().Get("Set-Cookie")
+	}
+	login := call("/api/auth/login", `{"email":"emp@test.com","password":"admin123"}`)
+	for _, want := range []string{"Secure", "SameSite=None"} {
+		if !strings.Contains(login, want) {
+			t.Errorf("login Set-Cookie %q lacks %s", login, want)
+		}
+	}
+	logout := call("/api/auth/logout", "")
+	for _, want := range []string{"Secure", "SameSite=None", "Max-Age=0"} {
+		if !strings.Contains(logout, want) {
+			t.Errorf("logout Set-Cookie %q lacks %s", logout, want)
+		}
 	}
 }

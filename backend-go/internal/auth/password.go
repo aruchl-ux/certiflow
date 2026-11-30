@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"strings"
+	"sync"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -37,4 +38,15 @@ func VerifyPassword(stored, pw string) (ok, needsUpgrade bool) {
 	}
 	ok = subtle.ConstantTimeCompare([]byte(LegacyHash(pw)), []byte(stored)) == 1
 	return ok, ok
+}
+
+var (
+	dummyOnce sync.Once
+	dummyHash []byte
+)
+
+// DummyVerify burns one bcrypt comparison so login takes similar time whether or not the email exists.
+func DummyVerify(pw string) {
+	dummyOnce.Do(func() { dummyHash, _ = bcrypt.GenerateFromPassword([]byte("dummy-password"), bcryptCost) })
+	_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(pw))
 }

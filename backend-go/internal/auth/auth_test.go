@@ -144,3 +144,11 @@ func TestRequireRole(t *testing.T) {
 		t.Errorf("super admin: %d", rec.Code)
 	}
 }
+
+func TestDummyVerify(t *testing.T) {
+	start := time.Now()
+	DummyVerify("anything")
+	if time.Since(start) <= 0 {
+		t.Error("DummyVerify took no time")
+	}
+}

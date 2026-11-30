@@ -35,6 +35,7 @@ services:
       dockerfile: Dockerfile
     container_name: certiflow_backend
     restart: always
+    stop_grace_period: 50s
     env_file:
       - ./backend/.env.docker
     ports:

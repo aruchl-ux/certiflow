@@ -123,3 +123,9 @@ func utcValue(v any) any {
 	}
 	return v
 }
+
+// isUniqueViolationOn reports whether err is a Postgres unique violation on the named constraint.
+func isUniqueViolationOn(err error, constraint string) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "23505" && pg.ConstraintName == constraint
+}

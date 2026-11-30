@@ -166,3 +166,19 @@ func TestInsertAuditLog(t *testing.T) {
 		t.Errorf("audit rows = %d", n)
 	}
 }
+
+func TestCreateRequestSkipsUsedNumbers(t *testing.T) {
+	st := testdb.New(t)
+	eid := newEmployee(t, st, "e@test.com")
+	n := store.NewRequest{DocType: "emp_cert", DocLang: "EN", Reason: "other", EmployeeID: eid}
+	if r, err := st.CreateRequest(ctx, n); err != nil || r.RequestID != "REQ-001" {
+		t.Fatalf("first: %+v, %v", r, err)
+	}
+	if _, err := st.Pool().Exec(ctx, `SELECT setval('"DocumentRequest_request_no_seq"', 1, false)`); err != nil {
+		t.Fatal(err)
+	}
+	r, err := st.CreateRequest(ctx, n)
+	if err != nil || r.RequestID != "REQ-002" {
+		t.Fatalf("got %+v, %v; want REQ-002", r, err)
+	}
+}

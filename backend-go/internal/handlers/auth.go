@@ -32,6 +32,7 @@ func (d *Deps) login(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	u, err := d.Store.GetUserByEmail(ctx, body.Email)
 	if errors.Is(err, store.ErrNotFound) {
+		auth.DummyVerify(body.Password)
 		httpapi.Error(w, http.StatusUnauthorized, "Invalid credentials")
 		return
 	}
@@ -69,15 +70,7 @@ func (d *Deps) login(w http.ResponseWriter, r *http.Request) {
 		d.internal(w, err)
 		return
 	}
-	prod := d.Config.IsProduction()
-	sameSite := http.SameSiteLaxMode
-	if prod {
-		sameSite = http.SameSiteNoneMode
-	}
-	http.SetCookie(w, &http.Cookie{
-		Name: "token", Value: token, Path: "/", MaxAge: int(auth.TokenTTL.Seconds()),
-		HttpOnly: true, Secure: prod, SameSite: sameSite,
-	})
+	http.SetCookie(w, d.tokenCookie(token, int(auth.TokenTTL.Seconds())))
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"success": true, "user": p, "token": token})
 }
 
@@ -128,6 +121,19 @@ func (d *Deps) changePassword(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Deps) logout(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{Name: "token", Value: "", Path: "/", MaxAge: -1})
+	http.SetCookie(w, d.tokenCookie("", -1))
 	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"success": true, "message": "Logged out successfully"})
+}
+
+// tokenCookie builds the auth cookie; login and logout share it so logout clears it cross-site too.
+func (d *Deps) tokenCookie(value string, maxAge int) *http.Cookie {
+	prod := d.Config.IsProduction()
+	sameSite := http.SameSiteLaxMode
+	if prod {
+		sameSite = http.SameSiteNoneMode
+	}
+	return &http.Cookie{
+		Name: "token", Value: value, Path: "/", MaxAge: maxAge,
+		HttpOnly: true, Secure: prod, SameSite: sameSite,
+	}
 }
