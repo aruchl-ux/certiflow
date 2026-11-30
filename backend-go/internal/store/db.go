@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -100,4 +101,25 @@ func affected(tag pgconn.CommandTag, err error) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// utcPtr converts to UTC. Under the simple protocol pgx inlines the offset, and a cast to
+// timestamp(3) would drop it, storing the wrong wall time. nil stays nil.
+func utcPtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	u := t.UTC()
+	return &u
+}
+
+// utcValue normalizes time.Time / *time.Time values; other values pass through.
+func utcValue(v any) any {
+	switch t := v.(type) {
+	case time.Time:
+		return t.UTC()
+	case *time.Time:
+		return utcPtr(t)
+	}
+	return v
 }

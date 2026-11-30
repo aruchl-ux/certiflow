@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 
@@ -26,6 +27,13 @@ func New(t testing.TB) *store.Store {
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
 		t.Skip("TEST_DATABASE_URL not set; start backend-go/docker-compose.test.yml")
+	}
+	cfg, err := pgx.ParseConfig(url)
+	if err != nil {
+		t.Fatalf("parse TEST_DATABASE_URL: %v", err)
+	}
+	if !strings.Contains(strings.ToLower(cfg.Database), "test") {
+		t.Fatalf("refusing to run: TEST_DATABASE_URL database %q does not contain \"test\"; the harness runs DROP SCHEMA public CASCADE", cfg.Database)
 	}
 	ctx := context.Background()
 	once.Do(func() { setupErr = resetSchema(ctx, url) })

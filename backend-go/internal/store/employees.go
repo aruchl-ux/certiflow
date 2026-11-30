@@ -85,7 +85,7 @@ func (s *Store) CreateEmployee(ctx context.Context, e NewEmployee) (string, erro
 		VALUES ($1, $2, $3::"Prefix", $4, $5, $6::"Gender", $7, $8, $9, $10, $11::numeric,
 		$12::timestamp(3), $13::timestamp(3), $14, `+nowUTC+`)`,
 		id, e.EmployeeID, e.Prefix, e.FirstName, e.LastName, e.Gender, e.ThaiID, e.PassportNo,
-		e.Department, e.Position, e.Salary, e.EmploymentDate, e.ResignationDate, e.UserID)
+		e.Department, e.Position, e.Salary, utcPtr(e.EmploymentDate), utcPtr(e.ResignationDate), e.UserID)
 	return id, err
 }
 
@@ -113,7 +113,7 @@ func (s *Store) UpdateEmployeeByUserID(ctx context.Context, userID string, set m
 	args := []any{userID}
 	parts := make([]string, 0, len(cols)+1)
 	for _, c := range cols {
-		args = append(args, set[c])
+		args = append(args, utcValue(set[c]))
 		parts = append(parts, fmt.Sprintf("%s = $%d%s", c, len(args), employeeUpdateCasts[c]))
 	}
 	parts = append(parts, "updated_at = "+nowUTC)

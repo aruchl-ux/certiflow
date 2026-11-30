@@ -130,3 +130,24 @@ func TestEmployeesAndUserList(t *testing.T) {
 		t.Errorf("deleted user still present: %v", err)
 	}
 }
+
+func TestEmployeeNonUTCTimesNormalized(t *testing.T) {
+	st := testdb.New(t)
+	uid := testdb.CreateUser(t, st, "tz@test.com", "EMPLOYEE", "pw1234")
+	bkk := time.FixedZone("ICT", 7*3600)
+	eid := testdb.CreateEmployee(t, st, uid, store.NewEmployee{
+		EmploymentDate: testdb.Ptr(time.Date(2022, 7, 1, 0, 0, 0, 0, bkk)),
+	})
+	want := time.Date(2022, 6, 30, 17, 0, 0, 0, time.UTC)
+	e, err := st.GetEmployeeByID(ctx, eid)
+	if err != nil || e.EmploymentDate == nil || !e.EmploymentDate.Equal(want) {
+		t.Fatalf("create: %v, %v", e, err)
+	}
+	if err := st.UpdateEmployeeByUserID(ctx, uid, map[string]any{"resignation_date": time.Date(2023, 1, 1, 0, 0, 0, 0, bkk)}); err != nil {
+		t.Fatal(err)
+	}
+	e, _ = st.GetEmployeeByID(ctx, eid)
+	if e.ResignationDate == nil || !e.ResignationDate.Equal(time.Date(2022, 12, 31, 17, 0, 0, 0, time.UTC)) {
+		t.Errorf("update resignation = %v", e.ResignationDate)
+	}
+}

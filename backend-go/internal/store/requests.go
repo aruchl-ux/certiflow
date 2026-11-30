@@ -111,7 +111,7 @@ func (s *Store) CreateRequest(ctx context.Context, n NewRequest) (*DocumentReque
 		VALUES ($1, `+nextRequestID+`, $2, $3, $4, $5, $6::jsonb, $7, $8::timestamp(3), $9::timestamp(3),
 		$10::timestamp(3), $11, `+nowUTC+`) RETURNING `+requestCols,
 		uuid.NewString(), n.DocType, n.DocLang, n.Reason, n.EmployeeID, tf, n.CountryPreferTravel,
-		n.DepartureDate, n.LastTravelDate, n.ArrivalDate, n.OnDutyDate))
+		utcPtr(n.DepartureDate), utcPtr(n.LastTravelDate), utcPtr(n.ArrivalDate), n.OnDutyDate))
 }
 
 // TransitionRequestStatus moves id from → to atomically. It returns ErrNotFound if the id is missing or not in from.
