@@ -34,6 +34,10 @@ func NewRouter(d *Deps) http.Handler {
 		r.With(authn).Post("/change-password", d.changePassword)
 		r.Post("/logout", d.logout)
 	})
+	r.Route("/api/employee", func(r chi.Router) {
+		r.Use(authn)
+		d.employeeRoutes(r)
+	})
 	// Route groups added by later tasks go below this line.
 	return r
 }

@@ -154,3 +154,11 @@ func auditCount(t *testing.T, st *store.Store, action string) int {
 	}
 	return n
 }
+
+func testdbCreateUser(e *env, email, role string) string {
+	return testdb.CreateUser(e.t, e.st, email, role, "admin123")
+}
+
+func testdbCreateEmployee(e *env, userID string) string {
+	return testdb.CreateEmployee(e.t, e.st, userID, store.NewEmployee{})
+}
