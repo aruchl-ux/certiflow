@@ -1,6 +1,9 @@
 // Command parity runs a fixed API scenario against a CertiFlow backend and records normalized
 // responses, or compares two recordings. Run it against a freshly seeded database (prisma/seed.ts users).
 //
+// WARNING: the scenario creates and deletes data. Point the backends only at a disposable or staging
+// database, never production. Between runs, reset with TRUNCATE and reseed.
+//
 //	go run ./scripts/parity -base http://localhost:8787 -out parity-ts.json
 //	go run ./scripts/parity -base http://localhost:3001 -out parity-go.json
 //	go run ./scripts/parity -compare parity-ts.json parity-go.json
@@ -90,6 +93,14 @@ func str(v any, key string) string {
 	return s
 }
 
+// must aborts the run when a captured token or id is empty (misconfigured URL, unseeded database).
+func must(name, v string) string {
+	if v == "" {
+		log.Fatalf("precondition failed: %s is empty (wrong -base URL or unseeded database?)", name)
+	}
+	return v
+}
+
 // employeeIDFor finds the Employee.id of email in a GET /api/admin/users response.
 func employeeIDFor(users any, email string) string {
 	list, _ := users.([]any)
@@ -102,7 +113,7 @@ func employeeIDFor(users any, email string) string {
 		if arr, ok := emp.([]any); ok && len(arr) > 0 {
 			emp = arr[0]
 		}
-		return str(emp, "id")
+		return must("Employee.id of "+email, str(emp, "id"))
 	}
 	log.Fatalf("no employee for %s", email)
 	return ""
@@ -111,7 +122,7 @@ func employeeIDFor(users any, email string) string {
 func runScenario(base string) []Step {
 	c := &client{base: base, hc: &http.Client{Timeout: 60 * time.Second}}
 	login := func(name, email string) string {
-		return str(c.call(name, "POST", "/api/auth/login", "", map[string]string{"email": email, "password": "admin123"}), "token")
+		return must("token for "+email, str(c.call(name, "POST", "/api/auth/login", "", map[string]string{"email": email, "password": "admin123"}), "token"))
 	}
 
 	c.call("login_bad_password", "POST", "/api/auth/login", "", map[string]string{"email": "super@certiflow.com", "password": "nope"})
@@ -120,8 +131,8 @@ func runScenario(base string) []Step {
 	emp := login("login_employee", "somchai@certiflow.com")
 
 	c.call("emp_list_empty", "GET", "/api/employee/requests", emp, nil)
-	reqID := str(c.call("emp_create_salary", "POST", "/api/employee/requests", emp,
-		map[string]any{"doc_type": "salary_cert", "doc_lang": "EN", "reason": "financial"}), "id")
+	reqID := must("request id", str(c.call("emp_create_salary", "POST", "/api/employee/requests", emp,
+		map[string]any{"doc_type": "salary_cert", "doc_lang": "EN", "reason": "financial"}), "id"))
 	c.call("emp_create_salary_cooldown", "POST", "/api/employee/requests", emp,
 		map[string]any{"doc_type": "salary_cert", "doc_lang": "EN", "reason": "financial"})
 	c.call("emp_create_visa_missing", "POST", "/api/employee/requests", emp,
@@ -137,10 +148,10 @@ func runScenario(base string) []Step {
 	c.call("emp_download", "GET", "/api/employee/downloads/"+reqID, emp, nil)
 	c.call("emp_on_admin_route", "GET", "/api/admin/users", emp, nil)
 
-	newUser := str(c.call("admin_create_employee", "POST", "/api/admin/users", adm, map[string]any{
+	newUser := must("new user id", str(c.call("admin_create_employee", "POST", "/api/admin/users", adm, map[string]any{
 		"email": "parity.emp@certiflow.com", "role": "EMPLOYEE", "emp_id": "EMP-PARITY", "first_name": "Pari",
 		"last_name": "Ty", "thai_id": "1234500000999", "salary": "30000",
-	}), "userId")
+	}), "userId"))
 	c.call("admin_create_duplicate", "POST", "/api/admin/users", adm, map[string]any{"email": "parity.emp@certiflow.com", "role": "EMPLOYEE"})
 	c.call("ga_create_admin_forbidden", "POST", "/api/admin/users", adm, map[string]any{"email": "x@certiflow.com", "role": "GENERAL_ADMIN"})
 	c.call("super_create_super_forbidden", "POST", "/api/admin/users", sup, map[string]any{"email": "y@certiflow.com", "role": "SUPER_ADMIN"})
@@ -149,8 +160,8 @@ func runScenario(base string) []Step {
 	users := c.call("admin_list_employees", "GET", "/api/admin/users?role=EMPLOYEE", adm, nil)
 	somchai := employeeIDFor(users, "somchai@certiflow.com")
 
-	scID := str(c.call("sc_create", "POST", "/api/admin/service-charges", adm,
-		map[string]any{"employee_id": somchai, "month": 10, "year": 2026, "amount": "1500.50"}), "id")
+	scID := must("service charge id", str(c.call("sc_create", "POST", "/api/admin/service-charges", adm,
+		map[string]any{"employee_id": somchai, "month": 10, "year": 2026, "amount": "1500.50"}), "id"))
 	c.call("sc_create_duplicate", "POST", "/api/admin/service-charges", adm,
 		map[string]any{"employee_id": somchai, "month": 10, "year": 2026, "amount": 1})
 	c.call("sc_patch", "PATCH", "/api/admin/service-charges/"+scID, adm, map[string]any{"amount": 2000})
@@ -219,6 +230,10 @@ func load(path string) []Step {
 
 func compareFiles(a, b string) int {
 	sa, sb := load(a), load(b)
+	if len(sa) == 0 || len(sb) == 0 {
+		fmt.Printf("error: empty recording (%s: %d steps, %s: %d steps)\n", a, len(sa), b, len(sb))
+		return 1
+	}
 	n := max(len(sa), len(sb))
 	diffs := 0
 	for i := 0; i < n; i++ {
