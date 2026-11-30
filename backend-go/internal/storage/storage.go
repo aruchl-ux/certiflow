@@ -62,6 +62,16 @@ func jsonBody(v any) []byte {
 	return b
 }
 
+// escapePath escapes each "/"-separated segment of an object name, keeping the
+// slashes literal, so nested names address the same object as supabase-js does.
+func escapePath(name string) string {
+	segs := strings.Split(name, "/")
+	for i, s := range segs {
+		segs[i] = url.PathEscape(s)
+	}
+	return strings.Join(segs, "/")
+}
+
 // EnsureBucket creates a private bucket. It returns nil if the bucket already exists.
 func (c *Client) EnsureBucket(ctx context.Context, bucket string) error {
 	_, err := c.do(ctx, http.MethodPost, "/bucket", "application/json",
@@ -73,14 +83,14 @@ func (c *Client) EnsureBucket(ctx context.Context, bucket string) error {
 }
 
 func (c *Client) Upload(ctx context.Context, bucket, name, contentType string, data []byte) error {
-	_, err := c.do(ctx, http.MethodPost, "/object/"+bucket+"/"+url.PathEscape(name), contentType, data,
+	_, err := c.do(ctx, http.MethodPost, "/object/"+bucket+"/"+escapePath(name), contentType, data,
 		map[string]string{"x-upsert": "true"})
 	return err
 }
 
 // SignedURL returns an absolute URL, built like supabase-js: base + response.signedURL.
 func (c *Client) SignedURL(ctx context.Context, bucket, name string, expiresIn int) (string, error) {
-	b, err := c.do(ctx, http.MethodPost, "/object/sign/"+bucket+"/"+url.PathEscape(name), "application/json",
+	b, err := c.do(ctx, http.MethodPost, "/object/sign/"+bucket+"/"+escapePath(name), "application/json",
 		jsonBody(map[string]int{"expiresIn": expiresIn}), nil)
 	if err != nil {
 		return "", err
@@ -88,8 +98,9 @@ func (c *Client) SignedURL(ctx context.Context, bucket, name string, expiresIn i
 	var out struct {
 		SignedURL string `json:"signedURL"`
 	}
+	// The body is omitted from the error: it can contain a signed token.
 	if err := json.Unmarshal(b, &out); err != nil || out.SignedURL == "" {
-		return "", fmt.Errorf("storage: bad sign response: %s", b)
+		return "", fmt.Errorf("storage: bad sign response (%d bytes)", len(b))
 	}
 	return c.base + out.SignedURL, nil
 }

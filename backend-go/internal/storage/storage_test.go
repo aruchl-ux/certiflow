@@ -6,12 +6,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
 type call struct {
 	Method, Path, Auth, APIKey, Upsert, ContentType string
 	Body                                            []byte
+	EscapedPath                                     string
 }
 
 func server(t *testing.T, status int, resp string) (*httptest.Server, *[]call) {
@@ -19,7 +21,7 @@ func server(t *testing.T, status int, resp string) (*httptest.Server, *[]call) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		calls = append(calls, call{r.Method, r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("apikey"),
-			r.Header.Get("x-upsert"), r.Header.Get("Content-Type"), b})
+			r.Header.Get("x-upsert"), r.Header.Get("Content-Type"), b, r.URL.EscapedPath()})
 		w.WriteHeader(status)
 		io.WriteString(w, resp)
 	}))
@@ -39,6 +41,38 @@ func TestUpload(t *testing.T) {
 	if got.Method != "POST" || got.Path != "/storage/v1/object/documents/a.pdf" || got.Upsert != "true" ||
 		got.Auth != "Bearer svc-key" || got.APIKey != "svc-key" || got.ContentType != "application/pdf" || string(got.Body) != "%PDF" {
 		t.Errorf("call = %+v", got)
+	}
+}
+
+func TestNestedNameEscapedPerSegment(t *testing.T) {
+	srv, calls := server(t, 200, `{"Key":"documents/certs/my file.pdf"}`)
+	c := New(srv.URL, "k", nil)
+	if err := c.Upload(ctx, "documents", "certs/my file.pdf", "application/pdf", []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := (*calls)[0].EscapedPath, "/storage/v1/object/documents/certs/my%20file.pdf"; got != want {
+		t.Errorf("upload escaped path = %q, want %q", got, want)
+	}
+	srv2, calls2 := server(t, 200, `{"signedURL":"/object/sign/documents/certs/my%20file.pdf?token=abc"}`)
+	c2 := New(srv2.URL, "k", nil)
+	if _, err := c2.SignedURL(ctx, "documents", "certs/my file.pdf", 60); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := (*calls2)[0].EscapedPath, "/storage/v1/object/sign/documents/certs/my%20file.pdf"; got != want {
+		t.Errorf("sign escaped path = %q, want %q", got, want)
+	}
+}
+
+func TestSignedURLBadResponseOmitsBody(t *testing.T) {
+	const secret = "tok-SECRET-123"
+	srv, _ := server(t, 200, `{"oops":"`+secret+`"}`)
+	c := New(srv.URL, "k", nil)
+	_, err := c.SignedURL(ctx, "documents", "a.pdf", 60)
+	if err == nil {
+		t.Fatal("want error for bad sign response")
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Errorf("error leaks response body: %v", err)
 	}
 }
 
