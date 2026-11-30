@@ -17,9 +17,21 @@ services:
       timeout: 5s
       retries: 5
 
+  migrate:
+    image: node:20-alpine
+    working_dir: /app
+    env_file:
+      - ./backend/.env.docker
+    volumes:
+      - ./backend:/app
+    command: sh -c "apk add --no-cache openssl >/dev/null && npx --yes prisma@5.22.0 migrate deploy"
+    depends_on:
+      db:
+        condition: service_healthy
+
   backend:
     build:
-      context: ./backend
+      context: ./backend-go
       dockerfile: Dockerfile
     container_name: certiflow_backend
     restart: always
@@ -28,8 +40,8 @@ services:
     ports:
       - "3001:3001"
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   frontend:
     build:

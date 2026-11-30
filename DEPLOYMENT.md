@@ -4,6 +4,42 @@
 
 ---
 
+## Go backend (Docker / Dokploy) — current
+
+The Go backend in `backend-go/` replaces the TypeScript Worker. It is one container on port 3001.
+
+1. **Check the migration history first.** In the Supabase SQL editor run
+   `select migration_name from _prisma_migrations order by 1;`.
+   - If the table does not exist (the DB was built from `supabase-setup.sql`), baseline the six
+     existing migrations once, from `backend/` with `DIRECT_URL` set:
+     `npx prisma migrate resolve --applied 20260512150314_init` (repeat for each of the six folder
+     names up to `20260727155200_request_status_pickup_flow`).
+2. Apply new migrations: from `backend/`, run `npx --yes prisma@5.22.0 migrate deploy` (the repo's
+   package-lock is out of sync, so `npx prisma` without a version may resolve differently). This adds
+   `20261130000000_visa_dates_nullable` and `20261130000100_request_id_sequence`. Both are additive and safe
+   while the TS backend is still running.
+3. Build `backend-go/Dockerfile` (Dokploy: build path `backend-go`, Dockerfile `Dockerfile`).
+4. Environment:
+
+   | Variable | Value |
+   |---|---|
+   | `DATABASE_URL` | Supabase pooler URL (port 6543). `?pgbouncer=true` is accepted. |
+   | `SUPABASE_URL` | `https://<ref>.supabase.co` |
+   | `SUPABASE_SERVICE_ROLE_KEY` | service role key (secret) |
+   | `JWT_SECRET` | **same value as the TS backend**, so sessions survive the switch |
+   | `FRONTEND_URL` | frontend origin(s), comma-separated |
+   | `NODE_ENV` | `production` |
+
+5. Point the frontend's `VITE_API_URL` at the new URL and redeploy the frontend.
+
+> [!WARNING]
+> After a user logs in through the Go backend, their password hash is upgraded to bcrypt,
+> and the TS backend can no longer verify it. Rolling back to TS means admins must reset those users' passwords.
+
+The sections below describe the previous TypeScript/Cloudflare Workers setup (legacy).
+
+---
+
 ## Prerequisites
 
 - [x] Supabase account — https://supabase.com
