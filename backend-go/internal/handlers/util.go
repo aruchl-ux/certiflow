@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -94,7 +95,7 @@ func randomEmployeeID() string { return fmt.Sprintf("EMP-%d", 1000+rand.IntN(900
 
 // jsonNumber reads a JSON number or numeric string (zod z.union([z.string(), z.number()])).
 func jsonNumber(raw json.RawMessage) (float64, bool) {
-	if len(raw) == 0 {
+	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		return 0, false
 	}
 	var f float64

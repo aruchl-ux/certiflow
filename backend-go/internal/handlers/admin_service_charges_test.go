@@ -24,6 +24,8 @@ func TestServiceChargeCRUD(t *testing.T) {
 	expect(t, e.do("POST", path, s.adminTok, map[string]any{"employee_id": s.empID, "month": 13, "year": 2026, "amount": 1}), 400, `"month"`)
 	expect(t, e.do("POST", path, s.adminTok, map[string]any{"employee_id": "00000000-0000-0000-0000-000000000000", "month": 1, "year": 2026, "amount": 1}), 400, "Employee not found")
 
+	expect(t, e.do("POST", path, s.adminTok, map[string]any{"employee_id": s.empID, "month": 9, "year": 2026, "amount": nil}), 400, `"amount"`)
+	expect(t, e.do("PATCH", path+"/"+sc.ID, s.adminTok, map[string]any{"amount": nil}), 400, "Invalid amount")
 	expect(t, e.do("PATCH", path+"/"+sc.ID, s.adminTok, map[string]any{"amount": -1}), 400, "Invalid amount")
 	expect(t, e.do("PATCH", path+"/00000000-0000-0000-0000-000000000000", s.adminTok, map[string]any{"amount": 5}), 404, "Service charge not found")
 	expect(t, e.do("PATCH", path+"/"+sc.ID, s.adminTok, map[string]any{"amount": 2000}), 200, `"amount":2000`)
