@@ -41,6 +41,7 @@ func NewRouter(d *Deps) http.Handler {
 	r.Route("/api/admin", func(r chi.Router) {
 		r.Use(authn, auth.RequireRole(auth.RoleSuperAdmin, auth.RoleGeneralAdmin))
 		d.adminRequestRoutes(r)
+		d.adminUserRoutes(r)
 		// Admin route groups added by later tasks go below this line.
 	})
 	return r
