@@ -59,9 +59,15 @@ handlers → store, auth, docgen, storage, audit, jobs. docgen is pure (data in,
 | JWT | `github.com/golang-jwt/jwt/v5` (HS256) |
 | Passwords | `golang.org/x/crypto/bcrypt` |
 | PDF | `github.com/go-pdf/fpdf` (UTF-8 TTF via `AddUTF8FontFromBytes`) |
-| Validation | `github.com/go-playground/validator/v10` |
-| Decimal | `github.com/shopspring/decimal` (salary, amount) |
 | UUID | `github.com/google/uuid` |
+
+Validation is hand-written per handler (small bodies; avoids reflection tags). `salary` and
+`amount` are read as `float8` and held as `float64`. Values are `DECIMAL(10,2)`, so this is
+exact for display, and it serializes as a JSON number like PostgREST does.
+
+Shared helpers live in `internal/format` (date parsing, US long date, money/number formatting).
+Generation orchestration lives in `internal/generator` (DB + storage + docgen). `internal/docgen`
+stays pure.
 
 ## Configuration
 
@@ -104,8 +110,12 @@ Shape rules:
   - Service charges return `Employee` with `{id, employee_id, first_name, last_name, department}`.
   The frontend already accepts an object or an array here.
 - `GET /admin/users` selects only `id, email, role, created_at, Employee`. It must never return `password`.
-- Numeric columns (`salary`, `amount`) are JSON numbers. Timestamps are RFC 3339 strings.
-  Nullable columns are `null`.
+- Numeric columns (`salary`, `amount`) are JSON numbers. Timestamps are RFC 3339 UTC strings
+  with `Z`. PostgREST currently omits the `Z` on `timestamp(3)` columns, so browsers misread
+  them as local time. With the `Z`, Thai users see correct local times. This is an expected parity diff.
+- 500s caused by database errors return `{error:"Database error"}`, and the real error is logged.
+  Today raw PostgREST messages leak to the client.
+- Unique/foreign-key violations return 409 with a readable message instead of 500.
 - Validation errors: 400 with `{error, details}` for zod-validated routes, and
   `{success:false, message:"Validation failed", errors}` for login. Same top-level keys as today.
   `details`/`errors` content may differ in shape (the frontend does not read it).
@@ -178,7 +188,9 @@ Current stored hashes are unsalted SHA-256 hex. That is a security weakness: lea
 crackable at scale.
 - Verify: if the stored value starts with `$2`, use `bcrypt.CompareHashAndPassword`.
   Otherwise compare the SHA-256 hex of the input in constant time (`subtle.ConstantTimeCompare`).
-- On successful login with a legacy hash, re-hash with bcrypt (cost 12) and update `password`.
+- On successful login with a legacy hash, re-hash with bcrypt (cost 10) and update `password`.
+  The cost is 10, not 12, so bulk import of a few hundred rows stays within proxy timeouts (about 60ms per hash).
+- Passwords longer than 72 bytes (the bcrypt limit) are rejected with 400.
   If the update fails, log it and still allow the login.
 - All new hashes use bcrypt: change-password, reset-password, user create, bulk import, and the seed.
 - Rollback note: once a user's hash is upgraded, the TS backend can no longer verify it.
@@ -209,13 +221,37 @@ SELECT setval('"DocumentRequest_request_no_seq"',
                      FROM "DocumentRequest"), 0), 1),
   (SELECT COUNT(*) > 0 FROM "DocumentRequest"));
 ```
-The Go server uses `'REQ-' || lpad(nextval(...)::text, 3, '0')`. The format is unchanged, and numbers above 999 grow naturally.
-Verify during implementation: `prisma migrate dev` on a fresh database must not report drift because of the standalone sequence.
+The Go server pads to 3 digits below 1000 and uses the plain number from 1000 up (`lpad`
+alone would truncate 1000 to `100`). The format is unchanged.
+Verify during implementation: `prisma migrate diff --from-migrations ... --to-schema-datamodel ...`
+must be empty after the new migrations are added.
+
+### 4. Migration drift fix (found during planning)
+
+Migration `20260513161921` adds `arrival_date`, `departure_date`, `last_travel_date` as
+`NOT NULL`, but `schema.prisma` declares them optional, and the code inserts `NULL` for
+non-visa requests. A database built from migrations (for example `supabase-setup.sql`) rejects every
+non-visa request. New migration `<timestamp>_visa_dates_nullable` drops the three `NOT NULL`s.
+
+### 5. Audit log ids (found during planning)
+
+`SystemAuditLog.id` has no DB default (Prisma's `uuid()` runs client-side), and the TS logger
+never sends one. So every audit insert fails silently today. The Go audit logger sends a UUID.
+
+### 6. Reset-password default (found during planning)
+
+TS reads `targetUser.Employee?.[0]`, but PostgREST returns a one-to-one embed as an object, so reset
+always yields `admin123`. Go uses the employee's real `thai_id`/`passport_no` (last 6), the
+same rule as user creation.
 
 ## Deploy
 
-- `backend-go/Dockerfile`: `golang:1.23-alpine` builder with `CGO_ENABLED=0` and `-trimpath -ldflags "-s -w"`,
-  copied into `gcr.io/distroless/static-debian12:nonroot`. Exposes 3001. Healthcheck target is `/health`.
+- `backend-go/Dockerfile`: `golang:1.26-alpine` builder (matches `go.mod`) with `CGO_ENABLED=0` and
+  `-trimpath -ldflags "-s -w"`, copied into `gcr.io/distroless/static-debian12:nonroot`. Exposes 3001.
+  `HEALTHCHECK` runs `/server -healthcheck`, because distroless has no curl.
+- Live database: before the first `prisma migrate deploy`, check that `_prisma_migrations` exists.
+  If the database was built from `supabase-setup.sql` without it, baseline the 6 existing migrations with
+  `prisma migrate resolve --applied <name>` first.
 - `docker-compose.yml`: the `backend` service builds `./backend-go`. A one-shot `migrate` service
   runs `prisma migrate deploy` from `./backend` before the backend starts. Seed is run on demand
   with `docker compose run --rm backend /seed` (the seed binary is shipped in the image).
