@@ -42,7 +42,7 @@ func NewRouter(d *Deps) http.Handler {
 		r.Use(authn, auth.RequireRole(auth.RoleSuperAdmin, auth.RoleGeneralAdmin))
 		d.adminRequestRoutes(r)
 		d.adminUserRoutes(r)
-		// Admin route groups added by later tasks go below this line.
+		d.adminServiceChargeRoutes(r)
 	})
 	return r
 }
